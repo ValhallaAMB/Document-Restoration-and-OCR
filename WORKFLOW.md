@@ -1,0 +1,116 @@
+# Project workflow
+
+Run the PowerShell commands from the repository root with the virtual environment active. Set `$tess` using the README before running OCR. [Windows setup](README.md#setup-on-windows) · [Tesseract setup](README.md#tesseract-for-ocr)
+
+## Phase 1 · Read a scan and threshold it
+
+1. **Read and convert.** In [`imaging.py`](imaging.py), `load_page()` opens the scan and `grayscale()` produces a two-dimensional NumPy array of 8-bit brightness values. The row and column of each pixel stay the same. This connects to *Image Acquisition* and *Point Operations* in your notes.
+2. **Use one threshold.** In `otsu()`, `threshold_otsu(gray)` chooses a threshold from the page histogram. The comparison `gray <= threshold_otsu(gray)` returns a Boolean array. `True` marks dark foreground ink. A uniform page returns an empty mask.
+3. **Use local thresholds.** In `sauvola()`, the brightness mean and standard deviation around each pixel produce a threshold for that pixel. Start with a 31-pixel square window, `k=0.2` and `r=128` on 8-bit grayscale. The window is odd so it has a center pixel. [scikit-image example](https://scikit-image.org/docs/stable/auto_examples/segmentation/plot_niblack_sauvola.html)
+
+Run one development scan. Use the path to your own scan, or use `P01.bmp` after preparing DIBCO 2009 in Phase 3. The command saves the original, grayscale, corrected background image, and four masks. Pick a new `--out` folder for each run.
+
+```powershell
+$scan = 'data/verification/dibco09/images/DIBCO2009_Test_images-printed/P01.bmp'
+python study.py page $scan --out runs/my-first-page
+```
+
+Open `masks/otsu/page.png` and `masks/sauvola/page.png` from that run. Zoom into one patch of stained paper and one faint stroke. Check where each threshold leaves false ink or erases real ink.
+
+## Phase 2 · Correct the paper background and remove specks
+
+1. **Estimate the paper brightness.** `correct_background()` applies grayscale closing with a 51-pixel square. Closing is dilation followed by erosion. For dark ink on lighter paper, it fills dark structures small enough for the kernel. Dividing the original grayscale by this estimate makes a pixel close to its local paper brightness approach white. Float arithmetic keeps the division precise, then clipping and rounding convert back to 8-bit. [OpenCV morphology](https://docs.opencv.org/4.x/d3/dbe/tutorial_opening_closing_hats.html)
+2. **Remove small components.** `remove_specks()` joins foreground pixels using 8-connectivity, so diagonals count as connected. It keeps each component with at least four pixels. Compare the two background-corrected masks at punctuation, dots, and thin strokes. Filtering can erase those details.
+3. **Run the comparisons.** `mask_variants()` starts Otsu and Sauvola independently from the grayscale scan. Compare `sauvola` with `background_sauvola` to measure the effect of background correction. Compare `background_sauvola` with `background_sauvola_specks` to measure the effect of the area filter. Use edge detection from your notes to inspect broken strokes if needed. The four variants keep those comparisons fixed.
+
+Read your *Filters* and *Binary Image Analysis* notes here. Try a different odd background window on the same development scan using `--background-window 71`. Inspect which stain fades and which strokes change. The numbers 31, 51, and 4 are starting values in pixels.
+
+
+```powershell
+python study.py page $scan --background-window 71 --out runs/background-71
+```
+
+## Phase 3 · Score the masks
+
+1. **Match pages.** [`prepare_data.py`](prepare_data.py) pairs each scan with a ground-truth mask by file stem. Its CSV paths are relative to the CSV location. [`study.py`](study.py) checks that files exist. [`benchmark.py`](benchmark.py) checks binary ground truth and matching dimensions.
+2. **Count pixel errors.** `score_pixels()` counts true positives (correct ink), false positives (extra ink), false negatives (missing ink), and true negatives (correct paper). F-measure balances ink precision and recall. PSNR is in decibels and increases as fewer pixels differ.
+3. **Use the benchmark weights.** `score_spatial()` computes pseudo-F-measure from weighted precision and recall. DRD weights the local distortion around each changed pixel and normalizes by the number of mixed 8-by-8 reference blocks. Higher F-measure, pseudo-F-measure and PSNR are better. Lower DRD is better. The Python scorer matched all four published values for the benchmark's `PR` sample at four decimal places. [DIBCO 2017 paper, Section III](https://users.iit.demokritos.gr/~bgat/08270159.pdf) · [Reference implementation](https://github.com/kzagoris/DibcoEvaluation/blob/master/Externals/DIBCO_metrics.m)
+
+### DIBCO 2009 development run
+
+The development set contains ten pages. Create a downloads folder and save the four archives from the organizers there. The extraction commands use 7-Zip. Adjust `$sevenZip` if you installed it elsewhere. [DIBCO 2009 archives](https://users.iit.demokritos.gr/~bgat/DIBCO2009/benchmark/) · [7-Zip](https://7-zip.org/)
+
+```powershell
+New-Item -ItemType Directory -Force 'data/downloads' | Out-Null
+```
+
+After downloading the archives, extract the scans and reference masks, prepare the manifest, then run the benchmark.
+
+```powershell
+$sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+& $sevenZip x 'data/downloads/DIBCO2009_Test_images-printed.rar' '-odata/verification/dibco09/images'
+& $sevenZip x 'data/downloads/DIBC02009_Test_images-handwritten.rar' '-odata/verification/dibco09/images'
+& $sevenZip x 'data/downloads/DIBCO2009-GT-Test-images_printed.rar' '-odata/verification/dibco09/masks'
+& $sevenZip x 'data/downloads/DIBCO2009-GT-Test-images_handwritten.rar' '-odata/verification/dibco09/masks'
+
+python prepare_data.py dibco --images data/verification/dibco09/images --masks data/verification/dibco09/masks --expect-pages 10 --out data/verification/dibco09/development.csv
+python study.py binarization data/verification/dibco09/development.csv --out runs/pixel-dev
+Import-Csv runs/pixel-dev/summary.csv | Format-Table
+```
+
+`per_page.csv` keeps the confusion counts and per-page scores. `summary.csv` averages each metric across pages.
+
+### DIBCO 2017 test run
+
+Save the following three archives in `data/downloads/`. DIBCO 2017 has 10 handwritten and 10 printed test pages. **Run the test command after freezing your settings with your teammate.** H-DIBCO 2018 is available as an optional handwriting test. [DIBCO 2017 archives](https://vc.ee.duth.gr/dibco2017/benchmark/) · [H-DIBCO 2018 archives](https://vc.ee.duth.gr/h-dibco2018/benchmark/)
+
+```powershell
+$sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+& $sevenZip x 'data/downloads/DIBCO2017_Dataset.7z' '-odata/dibco2017'
+& $sevenZip x 'data/downloads/DIBCO2017_GT.7z' '-odata/dibco2017'
+& $sevenZip x 'data/downloads/EvalWeights.7z' '-odata/dibco2017'
+
+python prepare_data.py dibco --images data/dibco2017/Dataset --masks data/dibco2017/GT --weights data/dibco2017/EvalWeights --expect-pages 20 --out data/dibco2017/test.csv
+python study.py binarization data/dibco2017/test.csv --dibco-weights --out runs/dibco2017-final
+```
+
+For an independent check with the organizers' Windows executable, extract `DIBCO_metrics.zip` and install **MATLAB Runtime R2015b (9.0), 64-bit**, as specified in that archive's installer readme. Run its included `PR` example first. Then replace `--dibco-weights` with `--dibco-metrics 'path/to/DIBCO_metrics.exe'` and choose a new output folder. The MATLAB Runtime is only needed for the legacy executable. [DIBCO metrics archive](https://vc.ee.duth.gr/dibco2017/benchmark/) · [MathWorks Runtime downloads](https://www.mathworks.com/products/compiler/matlab-runtime.html)
+
+## Phase 4 · Run OCR and score the text
+
+1. **Pair scans and transcriptions.** `prepare_data.py finebooks` picks pages across one book, with at least 40 transcribed words and no glyph marked unknown (`U+FFFD`). Selection uses reference text and scan order before we see OCR results. Use an English Butler volume for development and the separate English Reeve volume for the test. The public dataset uses IMPACT/BHL transcriptions. Verify the item rights before using its scans in slides. [FineBooks dataset and attribution](https://huggingface.co/datasets/finebooks/bhl-impact-gt)
+
+   ```powershell
+   $revision = 'b7bda5fac0471d6d2237360abc799c6d13559465'
+   python prepare_data.py finebooks --book birdsofgreatbrit02butl --count 3 --revision $revision --out data/verification/finebooks-dev
+   python study.py ocr data/verification/finebooks-dev/manifest.csv --tesseract $tess --out runs/ocr-dev
+   Import-Csv runs/ocr-dev/summary.csv | Format-Table
+   ```
+
+   For your own local data, use a UTF-8 CSV with `id,image,transcript` and plain-text reference files.
+
+2. **Run the same recognizer for every input.** In [`recognition.py`](recognition.py), `recognize()` calls Tesseract with English, automatic page layout (`--psm 3`), the LSTM engine, and a fixed 300 DPI setting with no resampling. The original decoded scan goes to Tesseract too. Tesseract performs its own preprocessing, which makes this a practical baseline. [Tesseract quality and page segmentation guide](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html)
+3. **Score consistently.** `normalize()` expands presentation ligatures such as ﬁ and maps historical long s (ſ) to s through NFKC. It collapses whitespace and keeps case, punctuation and printed hyphens. `score_text()` counts substitutions, deletions and insertions and divides by reference characters for CER and words for WER. `summary.csv` divides summed edit counts by summed reference lengths. Deltas are in percentage points from the original-scan baseline, where a negative delta means improvement. [JiWER reference](https://jitsi.github.io/jiwer/reference/process/) · [OCR-D evaluation guide](https://ocr-d.de/en/spec/ocrd_eval)
+
+When settings are frozen, run the experiment with `data/finebooks-test/manifest.csv`. On a fresh checkout, prepare those 40 pages first.
+
+```powershell
+$revision = 'b7bda5fac0471d6d2237360abc799c6d13559465'
+# Run this preparation command if data/finebooks-test/manifest.csv is missing.
+python prepare_data.py finebooks --book conchologiaiconi05reev --count 40 --revision $revision --out data/finebooks-test
+python study.py ocr data/finebooks-test/manifest.csv --tesseract $tess --out runs/ocr-final
+```
+
+## Phase 5 · Merge the programs and write up the experiment
+
+1. **Agree on the interface first.** Share the manifest and one development page. A preprocessing function receives a 2-D `uint8` grayscale array and returns a same-size Boolean mask, with `True` for ink. On disk, use a lossless 1-bit PNG with black ink and white paper. Give your teammate's function its own module and a unique name. Add one `yield` for their method in `mask_variants()` so the same runners score it. Check size, polarity, and page IDs on both machines first.
+2. **Freeze settings.** Agree on which variants to report, the window and area values, Tesseract version and model hash, the manifests, and text normalization. Save the commands and Git commit. Use only development pages to make these decisions. Apply the frozen settings to both test sets and keep `per_page.csv`, `summary.csv`, `run.json`, the masks, and raw OCR predictions.
+3. **Compare like with like.** Use all 20 DIBCO 2017 pages and the four official metric definitions to compare with Table I of the competition paper. Document any implementation or settings differences from the published Otsu and Sauvola baselines. Discuss historical OCR papers as context where the scans, recognizer, or scoring rules differ. A subset of 40 FineBooks pages supports your own paired comparison. The FineBooks leaderboard uses 2,165 pages and its own scoring protocol. [DIBCO 2017 Table I](https://users.iit.demokritos.gr/~bgat/08270159.pdf) · [FineBooks scoring harness](https://github.com/finebooks/bhl-ocr-eval)
+4. **Show what happened.** Use an English presentation with both team members' names, the problem and why it matters, representative data, a pipeline diagram, metrics, the literature comparison, tools and settings, and implementation code at the end. Show where preprocessing helped and where it hurt or made little difference. Write one team PDF with introduction, methods, results, discussion, references and a code appendix or repository link. Use your own wording and incorporate the presentation feedback. The supplied brief gives the deadline as **8 January 2027 at 23:59**.
+
+### Papers and code to read in order
+
+1. **Otsu, and Sauvola and Pietikäinen** for the global and local baselines. Reproduce the scikit-image example on your first scan. [Otsu paper](https://doi.org/10.1109/TSMC.1979.4310076) · [Sauvola and Pietikäinen paper](https://doi.org/10.1016/S0031-3203(99)00055-2) · [Runnable example](https://scikit-image.org/docs/stable/auto_examples/segmentation/plot_niblack_sauvola.html)
+2. **Ntirogiannis et al. and Pratikakis et al.** for how pixel mistakes are weighted and what a comparable DIBCO table looks like. [Evaluation methodology](https://users.iit.demokritos.gr/~bgat/IEEETrImProc_2013_BinEval.pdf) · [Competition paper](https://users.iit.demokritos.gr/~bgat/08270159.pdf)
+3. **Xiong et al. and Gatos et al.** for background estimation and historical image cleanup. Their papers give examples to discuss in the report. [Enhanced binarization framework](https://link.springer.com/article/10.1186/s13640-021-00556-4) · [Adaptive binarization with OCR evaluation](https://users.iit.demokritos.gr/~bgat/DAS2004_BIN.pdf)
+4. **Gupta, Jacobson and Garcia, and OCR-D** for controlled OCR comparisons and a larger open-source example of how preprocessing, layout and recognition fit together. [Historical OCR paper](https://www.mayagupta.org/publications/OCRbinarisationJacobsonGuptaGarcia.pdf) · [OCR-D workflow code](https://github.com/OCR-D/ocrd_tesserocr)
