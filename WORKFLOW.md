@@ -38,7 +38,7 @@ python study.py page $scan --background-window 71 --out runs/background-71
 
 ### Unified DIBCO archive from Google Drive
 
-One command downloads a 224 MB zip with all 116 pages of DIBCO 2009 to H-DIBCO 2018, extracts it to `data/dibco-unified/pages/`, and writes `all.csv` plus one manifest per contest, such as `dibco-2009.csv` and `dibco-2017.csv`. Each page includes its ground truth and a `.npz` file of recall and precision weights, so `--dibco-weights` works for every contest. The zip is deleted after extraction. `source.json` records its SHA-256. To use a copy you already have, pass `--archive path/to/zip`. That file is kept. This replaces the manual downloads and 7-Zip steps below. `--dibco-metrics` still needs the organizers' `.dat` weights.
+One command downloads a 304 MB zip with all 136 pages of DIBCO 2009 to DIBCO 2019, extracts it to `data/dibco-unified/pages/`, and writes `all.csv` plus one manifest per contest, such as `dibco-2009.csv` and `dibco-2017.csv`. DIBCO 2019 has two manifests, `dibco-2019-track-a.csv` and `dibco-2019-track-b.csv`. Track B holds papyri, so report the two tracks separately. Each page includes its ground truth and a `.npz` file of recall and precision weights, so `--dibco-weights` works for every contest. The zip is deleted after extraction. `source.json` records its SHA-256. To use a copy you already have, pass `--archive path/to/zip`. That file is kept. This replaces the manual downloads and 7-Zip steps below. `--dibco-metrics` still needs the organizers' `.dat` weights.
 
 ```powershell
 python prepare_data.py dibco-drive

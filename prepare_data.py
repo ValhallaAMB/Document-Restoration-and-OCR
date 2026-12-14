@@ -14,8 +14,8 @@ from study import write_csv
 
 IMAGE_SUFFIXES = {".bmp", ".png", ".tif", ".tiff", ".jpg", ".jpeg", ".webp"}
 FINEBOOKS = "finebooks/bhl-impact-gt"
-# Google Drive file ID of the archive that unifies DIBCO 2009 to H-DIBCO 2018 (116 pages).
-DIBCO_DRIVE_FILE = "1lfbTmmW8AchpB8RDoPOhllxfoqKvUER6"
+# Google Drive file ID of the archive that unifies DIBCO 2009 to DIBCO 2019 (136 pages).
+DIBCO_DRIVE_FILE = "1GdwKqEIAKCtf9LOTCxXSiDi3Z4dnsnKK"
 SPREADSHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 RELATIONSHIP_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 
@@ -268,7 +268,7 @@ def main() -> None:
     drive.add_argument("--drive-id", default=DIBCO_DRIVE_FILE, help="Google Drive file ID of the zip archive.")
     drive.add_argument("--archive", type=Path,
                        help="Use a local copy of the zip instead of downloading. It is not deleted.")
-    drive.add_argument("--expect-pages", type=int, default=116)
+    drive.add_argument("--expect-pages", type=int, default=136)
     drive.add_argument("--out", type=Path, default=Path("data/dibco-unified"),
                        help="New folder for the pages and one CSV manifest per contest.")
     drive.set_defaults(run=prepare_dibco_drive)
