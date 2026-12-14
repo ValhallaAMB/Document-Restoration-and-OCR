@@ -36,6 +36,15 @@ python study.py page $scan --background-window 71 --out runs/background-71
 2. **Count pixel errors.** `score_pixels()` counts true positives (correct ink), false positives (extra ink), false negatives (missing ink), and true negatives (correct paper). F-measure balances ink precision and recall. PSNR is in decibels and increases as fewer pixels differ.
 3. **Use the benchmark weights.** `score_spatial()` computes pseudo-F-measure from weighted precision and recall. DRD weights the local distortion around each changed pixel and normalizes by the number of mixed 8-by-8 reference blocks. Higher F-measure, pseudo-F-measure and PSNR are better. Lower DRD is better. The Python scorer matched all four published values for the benchmark's `PR` sample at four decimal places. [DIBCO 2017 paper, Section III](https://users.iit.demokritos.gr/~bgat/08270159.pdf) · [Reference implementation](https://github.com/kzagoris/DibcoEvaluation/blob/master/Externals/DIBCO_metrics.m)
 
+### Unified DIBCO archive from Google Drive
+
+One command downloads a 224 MB zip with all 116 pages of DIBCO 2009 to H-DIBCO 2018, extracts it to `data/dibco-unified/pages/`, and writes `all.csv` plus one manifest per contest, such as `dibco-2009.csv` and `dibco-2017.csv`. Each page includes its ground truth and a `.npz` file of recall and precision weights, so `--dibco-weights` works for every contest. The zip is deleted after extraction. `source.json` records its SHA-256. To use a copy you already have, pass `--archive path/to/zip`. That file is kept. This replaces the manual downloads and 7-Zip steps below. `--dibco-metrics` still needs the organizers' `.dat` weights.
+
+```powershell
+python prepare_data.py dibco-drive
+python study.py binarization data/dibco-unified/dibco-2009.csv --dibco-weights --out runs/pixel-dev
+```
+
 ### DIBCO 2009 development run
 
 The development set contains ten pages. Create a downloads folder and save the four archives from the organizers there. The extraction commands use 7-Zip. Adjust `$sevenZip` if you installed it elsewhere. [DIBCO 2009 archives](https://users.iit.demokritos.gr/~bgat/DIBCO2009/benchmark/) · [7-Zip](https://7-zip.org/)

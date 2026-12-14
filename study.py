@@ -104,6 +104,9 @@ def binarization_run(args, settings: Settings) -> None:
     if args.dibco_weights or args.dibco_metrics:
         fields += ("recall_weights", "precision_weights")
     pages = read_manifest(args.manifest, fields)
+    if args.dibco_metrics and any(page[field].suffix.lower() != ".dat"
+                                  for page in pages for field in ("recall_weights", "precision_weights")):
+        raise ValueError("DIBCO_metrics.exe needs .dat weight files. Use --dibco-weights for .npz weights.")
     create_run(args.out)
     rows = []
     for page in pages:
@@ -113,8 +116,8 @@ def binarization_run(args, settings: Settings) -> None:
         recall = np.empty([])
         precision = np.empty([])
         if args.dibco_weights:
-            recall = read_weights(page["recall_weights"], reference.shape)
-            precision = read_weights(page["precision_weights"], reference.shape)
+            recall = read_weights(page["recall_weights"], reference.shape, "recall")
+            precision = read_weights(page["precision_weights"], reference.shape, "precision")
         for name, ink in mask_variants(gray, settings):
             result = score_pixels(reference, ink)
             saved = save_mask(args.out, page["id"], name, mask_image(ink))
