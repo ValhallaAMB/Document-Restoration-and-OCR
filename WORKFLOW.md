@@ -45,6 +45,8 @@ python prepare_data.py dibco-drive
 python study.py binarization data/dibco-unified/dibco-2009.csv --dibco-weights --out runs/pixel-dev
 ```
 
+Each binarization run also saves `examples/best.png`, `examples/average.png` and `examples/worst.png`. They use the variant with the highest mean F-measure and its pages with the highest, closest-to-mean and lowest F-measure. Each image shows the original, the ground truth and the mask side by side, with the page's scores below. A run with fewer than three pages saves only the distinct pages, so one page gives only `best.png`. `run.json` records the chosen page IDs.
+
 ### DIBCO 2009 development run
 
 The development set contains ten pages. Create a downloads folder and save the four archives from the organizers there. The extraction commands use 7-Zip. Adjust `$sevenZip` if you installed it elsewhere. [DIBCO 2009 archives](https://users.iit.demokritos.gr/~bgat/DIBCO2009/benchmark/) · [7-Zip](https://7-zip.org/)

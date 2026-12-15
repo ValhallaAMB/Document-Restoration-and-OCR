@@ -6,9 +6,9 @@ import json
 import os
 import re
 import shutil
-import xml.etree.ElementTree as ElementTree
 import zipfile
 from pathlib import Path, PurePosixPath
+from xml.etree import ElementTree
 
 from study import write_csv
 
@@ -34,7 +34,8 @@ def index_files(folder: Path, extensions: set[str], suffix: str) -> dict[str, Pa
             continue
         key = re.sub(r"[_ -]?gt$", "", stem.removesuffix(suffix)).rstrip("_ -")
         if key in paths:
-            raise ValueError(f"Duplicate page name {key}: {paths[key]}, {path}")
+            raise ValueError(
+                f"Duplicate page name {key}: {paths[key]}, {path}")
         paths[key] = path
     if not paths:
         raise ValueError(f"No matching files in {folder}")
@@ -48,8 +49,10 @@ def prepare_dibco(args) -> None:
         "mask": index_files(args.masks, IMAGE_SUFFIXES, ""),
     }
     if args.weights:
-        sources["recall_weights"] = index_files(args.weights, {".dat"}, "_rweights")
-        sources["precision_weights"] = index_files(args.weights, {".dat"}, "_pweights")
+        sources["recall_weights"] = index_files(
+            args.weights, {".dat"}, "_rweights")
+        sources["precision_weights"] = index_files(
+            args.weights, {".dat"}, "_pweights")
 
     keys = set(sources["image"])
     for kind, paths in sources.items():
@@ -57,7 +60,8 @@ def prepare_dibco(args) -> None:
             raise ValueError(f"Pairing failed for {kind}. Missing {sorted(keys - paths.keys())}. "
                              f"Extra {sorted(paths.keys() - keys)}.")
     if args.expect_pages is not None and len(keys) != args.expect_pages:
-        raise ValueError(f"Expected {args.expect_pages} pages. Found {len(keys)}.")
+        raise ValueError(
+            f"Expected {args.expect_pages} pages. Found {len(keys)}.")
 
     rows = [{"id": key, **{kind: os.path.relpath(paths[key], args.out.parent)
                            for kind, paths in sources.items()}}
@@ -70,8 +74,10 @@ def prepare_dibco(args) -> None:
 def read_sheet(workbook: Path, name: str) -> list[dict[str, str]]:
     """Read one worksheet of an .xlsx file as header-keyed rows, using only the standard library."""
     with zipfile.ZipFile(workbook) as book:
-        sheets = ElementTree.fromstring(book.read("xl/workbook.xml")).iter(f"{SPREADSHEET}sheet")
-        relation = next((sheet.get(RELATIONSHIP_ID) for sheet in sheets if sheet.get("name") == name), None)
+        sheets = ElementTree.fromstring(
+            book.read("xl/workbook.xml")).iter(f"{SPREADSHEET}sheet")
+        relation = next((sheet.get(RELATIONSHIP_ID)
+                        for sheet in sheets if sheet.get("name") == name), None)
         if relation is None:
             raise ValueError(f"No sheet named {name!r} in {workbook}")
         targets = {item.get("Id"): item.get("Target", "")
@@ -88,9 +94,11 @@ def read_sheet(workbook: Path, name: str) -> list[dict[str, str]]:
             for cell in row.iter(f"{SPREADSHEET}c"):
                 column = re.match(r"[A-Z]+", cell.get("r", ""))
                 if column is None:
-                    raise ValueError(f"Cell without a reference in sheet {name!r} of {workbook}")
+                    raise ValueError(
+                        f"Cell without a reference in sheet {name!r} of {workbook}")
                 if cell.get("t") == "inlineStr":
-                    value = "".join(text.text or "" for text in cell.iter(f"{SPREADSHEET}t"))
+                    value = "".join(
+                        text.text or "" for text in cell.iter(f"{SPREADSHEET}t"))
                 else:
                     stored = cell.find(f"{SPREADSHEET}v")
                     value = stored.text or "" if stored is not None else ""
@@ -116,7 +124,8 @@ def download_drive_file(file_id: str, archive: Path) -> None:
         gdown.download(id=file_id, output=str(partial), quiet=False)
         partial.replace(archive)
     except DownloadError as error:
-        raise ValueError(f"Google Drive download failed. Check that the file is shared by link. {error}")
+        raise ValueError(
+            f"Google Drive download failed. Check that the file is shared by link. {error}")
     finally:
         partial.unlink(missing_ok=True)
 
@@ -124,7 +133,8 @@ def download_drive_file(file_id: str, archive: Path) -> None:
 def extract_pages(archive: Path, pages: Path) -> None:
     """Extract the archive's top-level 'dataset/' folder into a new folder, refusing unsafe paths."""
     with zipfile.ZipFile(archive) as bundle:
-        members = [member for member in bundle.infolist() if not member.is_dir()]
+        members = [member for member in bundle.infolist()
+                   if not member.is_dir()]
         prefix = PurePosixPath(members[0].filename).parts[0] if members else ""
         if not members or any(PurePosixPath(member.filename).parts[0] != prefix for member in members):
             raise ValueError(f"Expected one top-level folder in {archive}")
@@ -147,7 +157,8 @@ def prepare_dibco_drive(args) -> None:
     # A downloaded zip is only needed until extraction, so it is deleted afterwards even on failure.
     # A zip given with --archive belongs to the user and is left in place.
     downloaded = args.archive is None
-    archive = args.out.with_name(f"{args.out.name}.zip") if downloaded else args.archive
+    archive = args.out.with_name(
+        f"{args.out.name}.zip") if downloaded else args.archive
     pages = args.out / "pages"
     try:
         if downloaded:
@@ -170,7 +181,8 @@ def prepare_dibco_drive(args) -> None:
                  "weights": pages / "weights" / f"{page_id}_weights.npz"}
         missing = [str(path) for path in files.values() if not path.is_file()]
         if not page_id or missing:
-            raise ValueError(f"Incomplete page {page_id or '?'} in the spreadsheet. Missing {missing}.")
+            raise ValueError(
+                f"Incomplete page {page_id or '?'} in the spreadsheet. Missing {missing}.")
         weights = os.path.relpath(files["weights"], args.out)
         rows.append({"id": page_id,
                      "image": os.path.relpath(files["image"], args.out),
@@ -178,13 +190,16 @@ def prepare_dibco_drive(args) -> None:
                      "recall_weights": weights, "precision_weights": weights,
                      "contest": entry["Contest"], "type": entry["Type"]})
 
-    extracted = {path.stem for path in pages.iterdir() if path.suffix.lower() in IMAGE_SUFFIXES}
-    listed = {Path(row[field]).stem for row in rows for field in ("image", "mask")}
+    extracted = {path.stem for path in pages.iterdir(
+    ) if path.suffix.lower() in IMAGE_SUFFIXES}
+    listed = {Path(row[field]).stem for row in rows for field in (
+        "image", "mask")}
     if extracted != listed:
         raise ValueError(f"Spreadsheet and files disagree. Unlisted {sorted(extracted - listed)}. "
                          f"Absent {sorted(listed - extracted)}.")
     if args.expect_pages is not None and len(rows) != args.expect_pages:
-        raise ValueError(f"Expected {args.expect_pages} pages. Found {len(rows)}.")
+        raise ValueError(
+            f"Expected {args.expect_pages} pages. Found {len(rows)}.")
 
     manifests = {"all": rows}
     for row in rows:
@@ -213,7 +228,8 @@ def prepare_finebooks(args) -> None:
     if args.out.exists():
         raise ValueError(f"Choose a new output folder: {args.out}")
 
-    revision = HfApi(token=False).dataset_info(FINEBOOKS, revision=args.revision).sha
+    revision = HfApi(token=False).dataset_info(
+        FINEBOOKS, revision=args.revision).sha
     options = {"repo_id": FINEBOOKS, "repo_type": "dataset", "revision": revision,
                "cache_dir": args.cache, "token": False}
     metadata = hf_hub_download(filename="metadata.parquet", **options)
@@ -227,10 +243,12 @@ def prepare_finebooks(args) -> None:
     eligible = [(filename, text, page_id) for filename, text, page_id in candidates
                 if text and page_id is not None and "\ufffd" not in text and len(text.split()) >= 40]
     if len(eligible) < args.count:
-        raise ValueError(f"Book {args.book} has {len(eligible)} eligible pages. Requested {args.count}.")
+        raise ValueError(
+            f"Book {args.book} has {len(eligible)} eligible pages. Requested {args.count}.")
     selected = [eligible[(2 * index + 1) * len(eligible) // (2 * args.count)]
                 for index in range(args.count)]
-    downloads = [hf_hub_download(filename=filename, **options) for filename, _, _ in selected]
+    downloads = [hf_hub_download(filename=filename, **options)
+                 for filename, _, _ in selected]
 
     args.out.mkdir(parents=True, exist_ok=False)
     rows = []
@@ -256,16 +274,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="dataset", required=True)
 
-    dibco = commands.add_parser("dibco", help="Pair extracted images, masks, and optional weights.")
+    dibco = commands.add_parser(
+        "dibco", help="Pair extracted images, masks, and optional weights.")
     dibco.add_argument("--images", type=Path, required=True)
     dibco.add_argument("--masks", type=Path, required=True)
     dibco.add_argument("--weights", type=Path)
     dibco.add_argument("--expect-pages", type=int)
-    dibco.add_argument("--out", type=Path, required=True, help="Path to the output CSV manifest.")
+    dibco.add_argument("--out", type=Path, required=True,
+                       help="Path to the output CSV manifest.")
     dibco.set_defaults(run=prepare_dibco)
 
-    drive = commands.add_parser("dibco-drive", help="Download the unified DIBCO archive from Google Drive.")
-    drive.add_argument("--drive-id", default=DIBCO_DRIVE_FILE, help="Google Drive file ID of the zip archive.")
+    drive = commands.add_parser(
+        "dibco-drive", help="Download the unified DIBCO archive from Google Drive.")
+    drive.add_argument("--drive-id", default=DIBCO_DRIVE_FILE,
+                       help="Google Drive file ID of the zip archive.")
     drive.add_argument("--archive", type=Path,
                        help="Use a local copy of the zip instead of downloading. It is not deleted.")
     drive.add_argument("--expect-pages", type=int, default=136)
@@ -273,19 +295,24 @@ def main() -> None:
                        help="New folder for the pages and one CSV manifest per contest.")
     drive.set_defaults(run=prepare_dibco_drive)
 
-    finebooks = commands.add_parser("finebooks", help="Download only the selected scans and transcripts.")
-    finebooks.add_argument("--book", required=True, help="FineBooks BarCode / Internet Archive book ID.")
+    finebooks = commands.add_parser(
+        "finebooks", help="Download only the selected scans and transcripts.")
+    finebooks.add_argument("--book", required=True,
+                           help="FineBooks BarCode / Internet Archive book ID.")
     finebooks.add_argument("--count", type=int, required=True)
     finebooks.add_argument("--revision", default="main")
-    finebooks.add_argument("--cache", type=Path, default=Path("data/hub-cache"))
-    finebooks.add_argument("--out", type=Path, required=True, help="New folder for selected pages.")
+    finebooks.add_argument("--cache", type=Path,
+                           default=Path("data/hub-cache"))
+    finebooks.add_argument("--out", type=Path, required=True,
+                           help="New folder for selected pages.")
     finebooks.set_defaults(run=prepare_finebooks)
 
     args = parser.parse_args()
     try:
         args.run(args)
     except ImportError as error:
-        parser.exit(1, f"Install requirements-data.txt for downloads. {error}\n")
+        parser.exit(
+            1, f"Install requirements-data.txt for downloads. {error}\n")
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
 
