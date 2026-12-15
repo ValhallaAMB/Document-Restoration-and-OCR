@@ -36,8 +36,10 @@ WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL"} | {
     f"{prefix}{index}" for prefix in ("COM", "LPT") for index in range(1, 10)
 }
 
-METRIC_LABELS = {"f_measure_pct": "FM",
-                 "pseudo_f_measure_pct": "Fps", "psnr_db": "PSNR", "drd": "DRD"}
+METRIC_LABELS = {"f_measure_pct": "FM", "pseudo_f_measure_pct": "Fps", "psnr_db": "PSNR", "drd": "DRD",
+                 "precision_pct": "Precision", "recall_pct": "Recall"}
+# Colors of the error map: correct ink, extra ink, missed ink.
+ERROR_COLORS = {"correct": (0, 0, 0), "extra": (220, 40, 40), "missed": (30, 90, 230)}
 
 
 def read_manifest(path: Path, input_fields: tuple[str, ...]) -> list[dict]:
@@ -146,12 +148,19 @@ def binarization_run(args, settings: Settings) -> None:
 
     metrics = DIBCO_FIELDS if args.dibco_weights or args.dibco_metrics else (
         "f_measure_pct", "psnr_db")
-    # Every page has equal weight in the benchmark averages.
-    summary = [{"variant": name, "pages": len(group),
-                **{metric: mean(row[metric] for row in group) for metric in metrics}}
-               for name, group in group_variants(rows).items()]
+    # Precision and recall explain the F-measure. They are diagnostics, not DIBCO ranking measures.
+    metrics += ("precision_pct", "recall_pct")
     write_csv(args.out / "per_page.csv", rows)
-    write_csv(args.out / "summary.csv", summary)
+    write_csv(args.out / "summary.csv", summarize(rows, metrics))
+    # Contests differ a lot in difficulty, so report them separately when the manifest names them.
+    contests = {page["id"]: page["contest"] for page in pages if page.get("contest")}
+    if contests:
+        by_contest = {}
+        for row in rows:
+            by_contest.setdefault(contests.get(row["id"], "unknown"), []).append(row)
+        write_csv(args.out / "summary_by_contest.csv",
+                  [{"contest": contest, **summary} for contest, group in by_contest.items()
+                   for summary in summarize(group, metrics)])
     examples = write_examples(args.out, pages, rows, metrics)
     evaluator = {"name": "Python F-measure and PSNR"}
     if args.dibco_metrics:
@@ -180,9 +189,10 @@ def write_examples(out: Path, pages: list[dict], rows: list[dict], metrics: tupl
     folder.mkdir()
     for label, row in picks.items():
         page = by_id[row["id"]]
-        panels = [load_page(page["image"]).convert("RGB"),
-                  mask_image(read_ground_truth(page["mask"])).convert("RGB"),
-                  load_page(out / "masks" / variant / f"{row['id']}.png").convert("RGB")]
+        reference = read_ground_truth(page["mask"])
+        result = load_page(out / "masks" / variant / f"{row['id']}.png")
+        panels = [load_page(page["image"]).convert("RGB"), mask_image(reference).convert("RGB"),
+                  result.convert("RGB"), error_map(reference, np.asarray(result.convert("L")) == 0)]
         source = ", ".join(page[field] for field in (
             "contest", "type") if page.get(field))
         title = f"{label.upper()}: page {row['id']}" + \
@@ -191,20 +201,30 @@ def write_examples(out: Path, pages: list[dict], rows: list[dict], metrics: tupl
             title += f", closest to the mean FM {average:.2f}"
         scores = "   ".join(
             f"{METRIC_LABELS[metric]} {row[metric]:.2f}" for metric in metrics)
-        compose_example(panels, ["Original", "Ground truth", f"Result: {variant}"],
+        compose_example(panels, ["Original", "Ground truth", f"Result: {variant}",
+                                 "Errors: red extra ink, blue missed ink"],
                         [title, scores]).save(folder / f"{label}.png")
     return {"variant": variant, "ranked_by": "f_measure_pct",
             **{label: row["id"] for label, row in picks.items()}}
 
 
+def error_map(reference: np.ndarray, prediction: np.ndarray) -> Image.Image:
+    """Draw correct ink black, extra ink red and missed ink blue on white paper."""
+    pixels = np.full((*reference.shape, 3), 255, dtype=np.uint8)
+    pixels[reference & prediction] = ERROR_COLORS["correct"]
+    pixels[~reference & prediction] = ERROR_COLORS["extra"]
+    pixels[reference & ~prediction] = ERROR_COLORS["missed"]
+    return Image.fromarray(pixels)
+
+
 def compose_example(panels: list[Image.Image], headings: list[str], caption: list[str]) -> Image.Image:
     """Place the panels side by side with a heading above each and the caption lines below."""
     width, height = panels[0].size
-    scale = min(1.0, 1000 / height, 1400 / width)
+    scale = min(1.0, 1000 / height, 1200 / width)
     size = (max(1, round(width * scale)), max(1, round(height * scale)))
     gap, text = 16, 28
     font = ImageFont.load_default(size=22)
-    sheet = Image.new("RGB", (3 * size[0] + 4 * gap, size[1] + 2 * gap + (1 + len(caption)) * text + gap),
+    sheet = Image.new("RGB", (len(panels) * size[0] + (len(panels) + 1) * gap, size[1] + 2 * gap + (1 + len(caption)) * text + gap),
                       "white")
     draw = ImageDraw.Draw(sheet)
     for index, (panel, heading) in enumerate(zip(panels, headings)):
@@ -216,6 +236,13 @@ def compose_example(panels: list[Image.Image], headings: list[str], caption: lis
         draw.text(
             (gap, 2 * gap + text + size[1] + index * text), line, fill="black", font=font)
     return sheet
+
+
+def summarize(rows: list[dict], metrics: tuple[str, ...]) -> list[dict]:
+    """Average each metric per variant. Every page has equal weight in the benchmark averages."""
+    return [{"variant": name, "pages": len(group),
+             **{metric: mean(row[metric] for row in group) for metric in metrics}}
+            for name, group in group_variants(rows).items()]
 
 
 # Group rows by variant (ink mask type) for summary statistics.

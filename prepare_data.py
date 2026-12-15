@@ -16,6 +16,8 @@ IMAGE_SUFFIXES = {".bmp", ".png", ".tif", ".tiff", ".jpg", ".jpeg", ".webp"}
 FINEBOOKS = "finebooks/bhl-impact-gt"
 # Google Drive file ID of the archive that unifies DIBCO 2009 to DIBCO 2019 (136 pages).
 DIBCO_DRIVE_FILE = "1GdwKqEIAKCtf9LOTCxXSiDi3Z4dnsnKK"
+# DIBCO 2017 to DIBCO 2019 (50 pages) form the held-out test set. Earlier contests are for tuning.
+TEST_FROM_YEAR = 2017
 SPREADSHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 RELATIONSHIP_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 
@@ -150,6 +152,17 @@ def extract_pages(archive: Path, pages: Path) -> None:
                 shutil.copyfileobj(source, destination)
 
 
+def split_dev_test(rows: list[dict]) -> dict[str, list[dict]]:
+    """Tune on the contests before TEST_FROM_YEAR and keep the later contests for the final report."""
+    split = {"dev": [], "test": []}
+    for row in rows:
+        year = re.search(r"\b(?:19|20)\d\d\b", row["contest"])
+        if year is None:
+            raise ValueError(f"No year in the contest name of page {row['id']}: {row['contest']!r}")
+        split["test" if int(year[0]) >= TEST_FROM_YEAR else "dev"].append(row)
+    return split
+
+
 # Download the unified DIBCO archive from Google Drive and write one manifest per contest.
 def prepare_dibco_drive(args) -> None:
     if args.out.exists():
@@ -201,7 +214,7 @@ def prepare_dibco_drive(args) -> None:
         raise ValueError(
             f"Expected {args.expect_pages} pages. Found {len(rows)}.")
 
-    manifests = {"all": rows}
+    manifests = {"all": rows, **split_dev_test(rows)}
     for row in rows:
         slug = re.sub(r"[^a-z0-9]+", "-", row["contest"].casefold()).strip("-")
         manifests.setdefault(slug, []).append(row)

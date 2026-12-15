@@ -38,14 +38,14 @@ python study.py page $scan --background-window 71 --out runs/background-71
 
 ### Unified DIBCO archive from Google Drive
 
-One command downloads a 304 MB zip with all 136 pages of DIBCO 2009 to DIBCO 2019, extracts it to `data/dibco-unified/pages/`, and writes `all.csv` plus one manifest per contest, such as `dibco-2009.csv` and `dibco-2017.csv`. DIBCO 2019 has two manifests, `dibco-2019-track-a.csv` and `dibco-2019-track-b.csv`. Track B holds papyri, so report the two tracks separately. Each page includes its ground truth and a `.npz` file of recall and precision weights, so `--dibco-weights` works for every contest. The zip is deleted after extraction. `source.json` records its SHA-256. To use a copy you already have, pass `--archive path/to/zip`. That file is kept. This replaces the manual downloads and 7-Zip steps below. `--dibco-metrics` still needs the organizers' `.dat` weights.
+One command downloads a 304 MB zip with all 136 pages of DIBCO 2009 to DIBCO 2019, extracts it to `data/dibco-unified/pages/`, and writes `all.csv` plus one manifest per contest, such as `dibco-2009.csv` and `dibco-2017.csv`. DIBCO 2019 has two manifests, `dibco-2019-track-a.csv` and `dibco-2019-track-b.csv`. Track B holds papyri, so report the two tracks separately. `dev.csv` holds the 86 pages of DIBCO 2009 to H-DIBCO 2016 and `test.csv` the 50 pages of DIBCO 2017 to DIBCO 2019. Tune settings on `dev.csv` only, and run `test.csv` once after freezing them. Each page includes its ground truth and a `.npz` file of recall and precision weights, so `--dibco-weights` works for every contest. The zip is deleted after extraction. `source.json` records its SHA-256. To use a copy you already have, pass `--archive path/to/zip`. That file is kept. This replaces the manual downloads and 7-Zip steps below. `--dibco-metrics` still needs the organizers' `.dat` weights.
 
 ```powershell
 python prepare_data.py dibco-drive
-python study.py binarization data/dibco-unified/dibco-2009.csv --dibco-weights --out runs/pixel-dev
+python study.py binarization data/dibco-unified/dev.csv --dibco-weights --out runs/pixel-dev
 ```
 
-Each binarization run also saves `examples/best.png`, `examples/average.png` and `examples/worst.png`. They use the variant with the highest mean F-measure and its pages with the highest, closest-to-mean and lowest F-measure. Each image shows the original, the ground truth and the mask side by side, with the page's scores below. A run with fewer than three pages saves only the distinct pages, so one page gives only `best.png`. `run.json` records the chosen page IDs.
+Each binarization run also saves `examples/best.png`, `examples/average.png` and `examples/worst.png`. They use the variant with the highest mean F-measure and its pages with the highest, closest-to-mean and lowest F-measure. Each image shows the original, the ground truth, the mask and an error map side by side, with the page's scores below. The error map draws correct ink black, extra ink red and missed ink blue. A run with fewer than three pages saves only the distinct pages, so one page gives only `best.png`. `run.json` records the chosen page IDs.
 
 ### DIBCO 2009 development run
 
@@ -69,7 +69,7 @@ python study.py binarization data/verification/dibco09/development.csv --out run
 Import-Csv runs/pixel-dev/summary.csv | Format-Table
 ```
 
-`per_page.csv` keeps the confusion counts and per-page scores. `summary.csv` averages each metric across pages.
+`per_page.csv` keeps the confusion counts and per-page scores. `summary.csv` averages each metric across pages. Both also report precision and recall. Low precision means extra ink such as stains or bleed-through, and low recall means missed ink such as faint strokes. They explain the F-measure but are not DIBCO ranking measures. When the manifest has a `contest` column, `summary_by_contest.csv` gives the same averages for each contest.
 
 ### DIBCO 2017 test run
 
