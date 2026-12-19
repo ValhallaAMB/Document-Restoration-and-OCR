@@ -37,12 +37,24 @@ def score_pixels(reference: InkMask, prediction: InkMask) -> dict:
     f_measure = 100 * (2 * tp / denominator if denominator else 1.0)
     error_fraction = (fp + fn) / reference.size
     psnr = -10 * math.log10(error_fraction) if error_fraction else math.inf
+    # Precision and recall are the two parts of the F-measure. Low precision means extra ink, low recall missed ink.
+    precision = 100 * (tp / (tp + fp) if tp + fp else 1.0)
+    recall = 100 * (tp / (tp + fn) if tp + fn else 1.0)
     return {"tp": tp, "fp": fp, "fn": fn, "tn": tn,
-            "f_measure_pct": f_measure, "psnr_db": psnr}
+            "f_measure_pct": f_measure, "psnr_db": psnr,
+            "precision_pct": precision, "recall_pct": recall}
 
 
-def read_weights(path: Path, shape: tuple[int, ...]) -> np.ndarray:
-    weights = np.loadtxt(path)
+def read_weights(path: Path, shape: tuple[int, ...], kind: str) -> np.ndarray:
+    """Read raw BinEvalWeights values from a .dat text file or one array of a .npz archive."""
+    if path.suffix.lower() == ".npz":
+        # The unified Drive dataset stores both matrices of a page as "recall" and "precision".
+        with np.load(path) as archive:
+            if kind not in archive.files:
+                raise ValueError(f"Missing {kind!r} array in {path}")
+            weights = archive[kind].astype(float)
+    else:
+        weights = np.loadtxt(path)
     if weights.size != math.prod(shape) or not np.isfinite(weights).all() or (weights < 0).any():
         raise ValueError(f"Invalid DIBCO weight matrix for shape {shape}: {path}")
     return weights.reshape(shape)

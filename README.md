@@ -44,7 +44,7 @@ Run the activation command again when you open a new PowerShell window. In Windo
 
 If PowerShell blocks script activation, use `.\.venv\Scripts\python.exe` in place of `python` in the setup and workflow commands. In VS Code, you can select that executable as the project interpreter.
 
-To download the FineBooks sample pages with `prepare_data.py`, install the additional dependencies in the active environment.
+To download the FineBooks sample pages or the unified DIBCO archive from Google Drive with `prepare_data.py`, install the additional dependencies in the active environment.
 
 ```powershell
 python -m pip install -r requirements-data.txt

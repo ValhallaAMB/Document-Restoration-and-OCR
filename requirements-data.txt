@@ -1,3 +1,5 @@
-# Phase 4 dataset preparation. The study itself also accepts local files.
+# Dataset preparation. The study itself also accepts local files.
 huggingface_hub==2.5.0
 duckdb==2.0.1
+# Downloads the unified DIBCO archive from Google Drive.
+gdown==6.5.2
