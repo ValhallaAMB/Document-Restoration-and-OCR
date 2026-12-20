@@ -1,6 +1,6 @@
 """Phases 1–2: convert page scans to aligned, black-on-white masks."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,16 +14,25 @@ GrayImage = NDArray[np.uint8]
 # Boolean numpy array where True represents ink (foreground) and False represents paper (background)
 InkMask = NDArray[np.bool_]
 
+STROKE_NEIGHBORS = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+BACKGROUND_STROKE_SCALE = 5
+MIN_BACKGROUND_WINDOW = 17
+MAX_BACKGROUND_WINDOW = 121
+FALLBACK_BACKGROUND_WINDOW = 51
+
 
 @dataclass(frozen=True)
 class Settings:
     sauvola_window: int = 31
     sauvola_k: float = 0.2
-    background_window: int = 51
+    background_window: int | None = None
     min_component_area: int = 4
 
     def __post_init__(self):
-        for window in (self.sauvola_window, self.background_window):
+        windows = (self.sauvola_window,)
+        if self.background_window is not None:
+            windows += (self.background_window,)
+        for window in windows:
             if window < 3 or window % 2 == 0:
                 raise ValueError("Window sizes must be odd integers of at least 3.")
         if not 0 < self.sauvola_k < 1 or self.min_component_area < 1:
@@ -115,14 +124,52 @@ def remove_specks(ink: InkMask, min_area: int) -> InkMask:
 
 
 
-# Generate different variants and its resulting ink mask
-def mask_variants(gray: GrayImage, settings: Settings) -> Iterator[tuple[str, InkMask]]:
-    """Yield independent baselines and the two added processing steps in order."""
+def estimate_stroke_width(provisional_ink: InkMask, min_area: int) -> float | None:
+    """Estimate typical ink thickness from local peaks in a distance map."""
+    ink = remove_specks(provisional_ink, min_area)
+    distances = cv2.distanceTransform(
+        ink.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE
+    )
+    ridges = (distances > 0) & (distances == cv2.dilate(distances, STROKE_NEIGHBORS))
 
-    # Use `yield` to iterate over the binarisation methods and their corresponding masks without loading everything into memory at once
+    # Ignore the outer 5% of the page to reduce the effect of dark scan edges.
+    dy, dx = (max(1, length // 20) for length in ink.shape)
+    interior = distances[dy:-dy, dx:-dx]
+    # Convert each center-to-background distance to an approximate discrete width.
+    widths = 2 * interior[ridges[dy:-dy, dx:-dx]] - 1
+    if widths.size < 24:
+        return None
+    return float(np.median(widths))
+
+
+def select_background_window(provisional_ink: InkMask, settings: Settings) -> int:
+    """Use a fixed override or scale the window to the estimated stroke width."""
+    if settings.background_window is not None:
+        return settings.background_window
+
+    width = estimate_stroke_width(provisional_ink, settings.min_component_area)
+    if width is None:
+        return FALLBACK_BACKGROUND_WINDOW
+
+    # Keep the morphological window odd, with the kernel centered on a pixel.
+    window = round(width * BACKGROUND_STROKE_SCALE) | 1
+    return min(MAX_BACKGROUND_WINDOW, max(MIN_BACKGROUND_WINDOW, window))
+
+
+def mask_variants(
+    gray: GrayImage,
+    settings: Settings,
+    *,
+    on_corrected: Callable[[GrayImage], None] | None = None,
+) -> Iterator[tuple[str, InkMask]]:
+    """Yield the two independent baselines followed by background-corrected masks."""
     yield "otsu", otsu(gray)
-    yield "sauvola", sauvola(gray, settings)
-    corrected = correct_background(gray, settings.background_window)
+    provisional_ink = sauvola(gray, settings)
+    yield "sauvola", provisional_ink
+    window = select_background_window(provisional_ink, settings)
+    corrected = correct_background(gray, window)
+    if on_corrected is not None:
+        on_corrected(corrected)
     corrected_mask = sauvola(corrected, settings)
     yield "background_sauvola", corrected_mask
     yield "background_sauvola_specks", remove_specks(corrected_mask, settings.min_component_area)

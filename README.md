@@ -4,7 +4,7 @@
 
 This Python command-line project cleans degraded scans of printed and handwritten documents. It tests which preprocessing steps produce cleaner text masks and whether those steps help optical character recognition (OCR) read historical print.
 
-- **Image processing** produces four black-and-white masks from each scan. The variants use Otsu thresholding, Sauvola thresholding, background correction, and speck removal.
+- **Image processing** produces four black-and-white masks from each scan. The variants use Otsu thresholding, Sauvola thresholding, stroke-scaled background correction, and speck removal.
 - **Mask evaluation** compares predicted pixels with DIBCO reference masks and reports F-measure, PSNR, pseudo-F-measure, and DRD. The last two are available in weighted scoring mode.
 - **OCR evaluation** compares Tesseract's output from the original scan and each processed mask against FineBooks reference transcriptions. It reports character error rate (CER) and word error rate (WER).
 

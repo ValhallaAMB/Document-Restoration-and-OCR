@@ -25,7 +25,6 @@ from benchmark import (
 )
 from imaging import (
     Settings,
-    correct_background,
     grayscale,
     load_page,
     mask_image,
@@ -99,9 +98,11 @@ def quick_page(args, settings: Settings) -> None:
     gray = grayscale(page)
     page.save(args.out / "original.png")
     Image.fromarray(gray).save(args.out / "grayscale.png")
-    corrected = correct_background(gray, settings.background_window)
-    Image.fromarray(corrected).save(args.out / "background_corrected.png")
-    for name, ink in mask_variants(gray, settings):
+
+    def save_corrected(corrected: np.ndarray) -> None:
+        Image.fromarray(corrected).save(args.out / "background_corrected.png")
+
+    for name, ink in mask_variants(gray, settings, on_corrected=save_corrected):
         save_mask(args.out, "page", name, mask_image(ink))
 
 
@@ -378,14 +379,17 @@ def main() -> None:
                              help="New folder for output.")
         command.add_argument("--sauvola-window", type=int, default=31)
         command.add_argument("--sauvola-k", type=float, default=0.2)
-        command.add_argument("--background-window", type=int, default=51)
+        command.add_argument("--background-window", type=int, metavar="PIXELS",
+                             help="Use a fixed odd window. By default, scale it to the stroke width.")
         command.add_argument("--min-component-area", type=int, default=4)
     args = parser.parse_args()
     try:
         if args.command == "ocr" and args.dpi < 1:
             raise ValueError("DPI must be positive.")
-        settings = Settings(args.sauvola_window, args.sauvola_k,
-                            args.background_window, args.min_component_area)
+        settings = Settings(
+            sauvola_window=args.sauvola_window, sauvola_k=args.sauvola_k,
+            background_window=args.background_window, min_component_area=args.min_component_area,
+        )
         args.run(args, settings)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Error: {error}\n")

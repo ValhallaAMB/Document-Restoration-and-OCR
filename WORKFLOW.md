@@ -19,15 +19,16 @@ Open `masks/otsu/page.png` and `masks/sauvola/page.png` from that run. Zoom into
 
 ## Phase 2 · Correct the paper background and remove specks
 
-1. **Estimate the paper brightness.** `correct_background()` applies grayscale closing with a 51-pixel square. Closing is dilation followed by erosion. For dark ink on lighter paper, it fills dark structures small enough for the kernel. Dividing the original grayscale by this estimate makes a pixel close to its local paper brightness approach white. Float arithmetic keeps the division precise, then clipping and rounding convert back to 8-bit. [OpenCV morphology](https://docs.opencv.org/4.x/d3/dbe/tutorial_opening_closing_hats.html)
-2. **Remove small components.** `remove_specks()` joins foreground pixels using 8-connectivity, so diagonals count as connected. It keeps each component with at least four pixels. Compare the two background-corrected masks at punctuation, dots, and thin strokes. Filtering can erase those details.
-3. **Run the comparisons.** `mask_variants()` starts Otsu and Sauvola independently from the grayscale scan. Compare `sauvola` with `background_sauvola` to measure the effect of background correction. Compare `background_sauvola` with `background_sauvola_specks` to measure the effect of the area filter. Use edge detection from your notes to inspect broken strokes if needed. The four variants keep those comparisons fixed.
+1. **Estimate stroke thickness.** `estimate_stroke_width()` starts with the grayscale Sauvola mask and filters out small components. The distance map measures how far each ink pixel is from the nearest background pixel. The function samples the local peaks in the page interior and takes the median of their estimated widths. `select_background_window()` uses roughly five times that width and keeps the window odd and between 17 and 121 pixels. If fewer than 24 width samples are available, it uses 51 pixels.
+2. **Estimate the paper brightness.** `correct_background()` applies grayscale closing with the selected square window. Closing is dilation followed by erosion. For dark ink on lighter paper, it fills dark structures small enough for the kernel. Dividing the original grayscale by this estimate makes a pixel close to its local paper brightness approach white. Float arithmetic keeps the division precise, then clipping and rounding convert back to 8-bit. [OpenCV morphology](https://docs.opencv.org/4.x/d3/dbe/tutorial_opening_closing_hats.html)
+3. **Remove small components.** `remove_specks()` joins foreground pixels using 8-connectivity, so diagonals count as connected. It keeps each component with at least four pixels. Compare the two background-corrected masks at punctuation, dots, and thin strokes. Filtering can erase those details.
+4. **Run the comparisons.** `mask_variants()` starts Otsu and Sauvola independently from the grayscale scan. Compare `sauvola` with `background_sauvola` to measure the effect of background correction. Compare `background_sauvola` with `background_sauvola_specks` to measure the effect of the area filter. Use edge detection from your notes to inspect broken strokes if needed. The four variants keep those comparisons fixed.
 
-Read your *Filters* and *Binary Image Analysis* notes here. Try a different odd background window on the same development scan using `--background-window 71`. Inspect which stain fades and which strokes change. The numbers 31, 51, and 4 are starting values in pixels.
+To reproduce the earlier fixed-window pipeline, pass `--background-window 51`. The option works with `page`, `binarization` and `ocr`. In benchmark metadata, a `null` value for `image_settings.background_window` means the window was estimated per page.
 
 
 ```powershell
-python study.py page $scan --background-window 71 --out runs/background-71
+python study.py page $scan --background-window 51 --out runs/background-fixed-51
 ```
 
 ## Phase 3 · Score the masks
