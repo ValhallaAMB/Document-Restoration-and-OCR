@@ -4,7 +4,7 @@ Run the PowerShell commands from the repository root with the virtual environmen
 
 ## Phase 1 · Read a scan and threshold it
 
-1. **Read and convert.** In [`imaging.py`](imaging.py), `load_page()` opens the scan and `grayscale()` produces a two-dimensional NumPy array of 8-bit brightness values. The row and column of each pixel stay the same. This connects to *Image Acquisition* and *Point Operations* in your notes.
+1. **Read and convert.** In [`imaging.py`](imaging.py), `load_page()` opens the scan and `grayscale()` produces a two-dimensional NumPy array of 8-bit brightness values. The row and column of each pixel stay the same. This connects to _Image Acquisition_ and _Point Operations_ in your notes.
 2. **Use one threshold.** In `otsu()`, `threshold_otsu(gray)` chooses a threshold from the page histogram. The comparison `gray <= threshold_otsu(gray)` returns a Boolean array. `True` marks dark foreground ink. A uniform page returns an empty mask.
 3. **Use local thresholds.** In `sauvola()`, the brightness mean and standard deviation around each pixel produce a threshold for that pixel. Start with a 31-pixel square window, `k=0.2` and `r=128` on 8-bit grayscale. The window is odd so it has a center pixel. [scikit-image example](https://scikit-image.org/docs/stable/auto_examples/segmentation/plot_niblack_sauvola.html)
 
@@ -25,7 +25,6 @@ Open `masks/otsu/page.png` and `masks/sauvola/page.png` from that run. Zoom into
 4. **Run the comparisons.** `mask_variants()` starts Otsu and Sauvola independently from the grayscale scan. Compare `sauvola` with `background_sauvola` to measure the effect of background correction. Compare `background_sauvola` with `background_sauvola_specks` to measure the effect of the area filter. Use edge detection from your notes to inspect broken strokes if needed. The four variants keep those comparisons fixed.
 
 To reproduce the earlier fixed-window pipeline, pass `--background-window 51`. The option works with `page`, `binarization` and `ocr`. In benchmark metadata, a `null` value for `image_settings.background_window` means the window was estimated per page.
-
 
 ```powershell
 python study.py page $scan --background-window 51 --out runs/background-fixed-51
@@ -122,7 +121,10 @@ python study.py ocr data/finebooks-test/manifest.csv --tesseract $tess --out run
 
 ### Papers and code to read in order
 
-1. **Otsu, and Sauvola and Pietikäinen** for the global and local baselines. Reproduce the scikit-image example on your first scan. [Otsu paper](https://doi.org/10.1109/TSMC.1979.4310076) · [Sauvola and Pietikäinen paper](https://doi.org/10.1016/S0031-3203(99)00055-2) · [Runnable example](https://scikit-image.org/docs/stable/auto_examples/segmentation/plot_niblack_sauvola.html)
+1. **Otsu, and Sauvola and Pietikäinen** for the global and local baselines. Reproduce the scikit-image example on your first scan. [Otsu paper](https://doi.org/10.1109/TSMC.1979.4310076) · [Sauvola and Pietikäinen paper](<https://doi.org/10.1016/S0031-3203(99)00055-2>) · [Runnable example](https://scikit-image.org/docs/stable/auto_examples/segmentation/plot_niblack_sauvola.html)
 2. **Ntirogiannis et al. and Pratikakis et al.** for how pixel mistakes are weighted and what a comparable DIBCO table looks like. [Evaluation methodology](https://users.iit.demokritos.gr/~bgat/IEEETrImProc_2013_BinEval.pdf) · [Competition paper](https://users.iit.demokritos.gr/~bgat/08270159.pdf)
 3. **Xiong et al. and Gatos et al.** for background estimation and historical image cleanup. Their papers give examples to discuss in the report. [Enhanced binarization framework](https://link.springer.com/article/10.1186/s13640-021-00556-4) · [Adaptive binarization with OCR evaluation](https://users.iit.demokritos.gr/~bgat/DAS2004_BIN.pdf)
 4. **Gupta, Jacobson and Garcia, and OCR-D** for controlled OCR comparisons and a larger open-source example of how preprocessing, layout and recognition fit together. [Historical OCR paper](https://www.mayagupta.org/publications/OCRbinarisationJacobsonGuptaGarcia.pdf) · [OCR-D workflow code](https://github.com/OCR-D/ocrd_tesserocr)
+5. https://ieeexplore.ieee.org/document/7333861/ for estimate_stroke_width()
+6. https://doi.org/10.1186/s13640-021-00556-4 for correct_background()
+7. https://doi.org/10.1016/j.patcog.2006.04.043 for remove_specks()
