@@ -5,26 +5,25 @@ Run the PowerShell commands from the repository root with the virtual environmen
 ## Phase 1 · Read a scan and threshold it
 
 1. **Read and convert.** In [`imaging.py`](imaging.py), `load_page()` opens the scan and `grayscale()` produces a two-dimensional NumPy array of 8-bit brightness values. The row and column of each pixel stay the same. This connects to _Image Acquisition_ and _Point Operations_ in your notes.
-2. **Use one threshold.** In `otsu()`, `threshold_otsu(gray)` chooses a threshold from the page histogram. The comparison `gray <= threshold_otsu(gray)` returns a Boolean array. `True` marks dark foreground ink. A uniform page returns an empty mask.
+2. **Use one threshold for the Otsu baseline.** In `otsu()`, `threshold_otsu(gray)` chooses a threshold from the page histogram. The comparison `gray <= threshold_otsu(gray)` returns a Boolean array. `True` marks dark foreground ink. A uniform page returns an empty mask. The mask benchmark runs this baseline.
 3. **Use local thresholds.** In `sauvola()`, the brightness mean and standard deviation around each pixel produce a threshold for that pixel. Start with a 31-pixel square window, `k=0.2` and `r=128` on 8-bit grayscale. The window is odd so it has a center pixel. [scikit-image example](https://scikit-image.org/docs/stable/auto_examples/segmentation/plot_niblack_sauvola.html)
 
-Run one development scan. Use the path to your own scan, or use `P01.bmp` after preparing DIBCO 2009 in Phase 3. The command saves the original, grayscale, corrected background image, and four masks. Pick a new `--out` folder for each run.
+Run one development scan. Use the path to your own scan, or use `P01.bmp` after preparing DIBCO 2009 in Phase 3. The command saves `original.png`, `grayscale.png`, `background_corrected.png`, and the final mask at `masks/faint_ink_recovery/page.png`. Pick a new `--out` folder for each run.
 
 ```powershell
 $scan = 'data/verification/dibco09/images/DIBCO2009_Test_images-printed/P01.bmp'
 python study.py page $scan --out runs/my-first-page
 ```
 
-Open `masks/otsu/page.png` and `masks/sauvola/page.png` from that run. Zoom into one patch of stained paper and one faint stroke. Check where each threshold leaves false ink or erases real ink.
-
-## Phase 2 · Correct the paper background and remove specks
+## Phase 2 · Restore the scan with the guarded hybrid
 
 1. **Estimate stroke thickness.** `estimate_stroke_width()` starts with the grayscale Sauvola mask and filters out small components. The distance map measures how far each ink pixel is from the nearest background pixel. The function samples the local peaks in the page interior and takes the median of their estimated widths. `select_background_window()` uses roughly five times that width and keeps the window odd and between 17 and 121 pixels. If fewer than 24 width samples are available, it uses 51 pixels.
 2. **Estimate the paper brightness.** `correct_background()` applies grayscale closing with the selected square window. Closing is dilation followed by erosion. For dark ink on lighter paper, it fills dark structures small enough for the kernel. Dividing the original grayscale by this estimate makes a pixel close to its local paper brightness approach white. Float arithmetic keeps the division precise, then clipping and rounding convert back to 8-bit. [OpenCV morphology](https://docs.opencv.org/4.x/d3/dbe/tutorial_opening_closing_hats.html)
-3. **Remove small components.** `remove_specks()` joins foreground pixels using 8-connectivity, so diagonals count as connected. It keeps each component with at least four pixels. Compare the two background-corrected masks at punctuation, dots, and thin strokes. Filtering can erase those details.
-4. **Run the comparisons.** `mask_variants()` starts Otsu and Sauvola independently from the grayscale scan. Compare `sauvola` with `background_sauvola` to measure the effect of background correction. Compare `background_sauvola` with `background_sauvola_specks` to measure the effect of the area filter. Use edge detection from your notes to inspect broken strokes if needed. The four variants keep those comparisons fixed.
+3. **Build the base mask.** Run Sauvola on the corrected grayscale image. `remove_specks()` joins foreground pixels using 8-connectivity, so diagonals count as connected. It keeps components with at least four pixels by default. Filtering can erase small punctuation or dots.
+4. **Check for faint ink.** `recover_faint_ink()` makes a separate candidate from the original grayscale scan. It applies light Gaussian smoothing (`sigma=0.8`), corrects the background using the same window, and computes the Otsu cutoff after excluding the outer 5% on each side. Recovery is enabled when the cutoff is at least 230 on the 8-bit scale and the clean Sauvola mask covers less than 30% of the candidate ink in that interior.
+5. **Save the final mask.** If the guard opens, recover 8-connected components with at least 16 pixels (or the configured area if higher), at least one pixel six levels darker than the Otsu cutoff, and no contact with the page border. Combine them with the clean Sauvola mask using logical OR. If either condition fails, save the clean Sauvola mask as the final result.
 
-To reproduce the earlier fixed-window pipeline, pass `--background-window 51`. The option works with `page`, `binarization` and `ocr`. In benchmark metadata, a `null` value for `image_settings.background_window` means the window was estimated per page.
+To set the background window to 51 pixels, pass `--background-window 51` to `page` or `binarization`. In benchmark metadata, a `null` value for `image_settings.background_window` means the window was estimated per page.
 
 ```powershell
 python study.py page $scan --background-window 51 --out runs/background-fixed-51
@@ -35,6 +34,7 @@ python study.py page $scan --background-window 51 --out runs/background-fixed-51
 1. **Match pages.** [`prepare_data.py`](prepare_data.py) pairs each scan with a ground-truth mask by file stem. Its CSV paths are relative to the CSV location. [`study.py`](study.py) checks that files exist. [`benchmark.py`](benchmark.py) checks binary ground truth and matching dimensions.
 2. **Count pixel errors.** `score_pixels()` counts true positives (correct ink), false positives (extra ink), false negatives (missing ink), and true negatives (correct paper). F-measure balances ink precision and recall. PSNR is in decibels and increases as fewer pixels differ.
 3. **Use the benchmark weights.** `score_spatial()` computes pseudo-F-measure from weighted precision and recall. DRD weights the local distortion around each changed pixel and normalizes by the number of mixed 8-by-8 reference blocks. Higher F-measure, pseudo-F-measure and PSNR are better. Lower DRD is better. The Python scorer matched all four published values for the benchmark's `PR` sample at four decimal places. [DIBCO 2017 paper, Section III](https://users.iit.demokritos.gr/~bgat/08270159.pdf) · [Reference implementation](https://github.com/kzagoris/DibcoEvaluation/blob/master/Externals/DIBCO_metrics.m)
+4. **Compare with the baselines.** `binarization` evaluates the guarded mask alongside plain Otsu, plain Sauvola, corrected Sauvola, and corrected Sauvola with speck removal. The last baseline shows which pixels the faint-ink guard adds to the final mask.
 
 ### Unified DIBCO archive from Google Drive
 
@@ -45,7 +45,7 @@ python prepare_data.py dibco-drive
 python study.py binarization data/dibco-unified/dev.csv --dibco-weights --out runs/pixel-dev
 ```
 
-Each binarization run also saves `examples/best.png`, `examples/average.png` and `examples/worst.png`. They use the variant with the highest mean F-measure and its pages with the highest, closest-to-mean and lowest F-measure. Each image shows the original, the ground truth, the mask and an error map side by side, with the page's scores below. The error map draws correct ink black, extra ink red and missed ink blue. A run with fewer than three pages saves only the distinct pages, so one page gives only `best.png`. `run.json` records the chosen page IDs.
+Each binarization run also saves `examples/best.png`, `examples/average.png` and `examples/worst.png`. They show the guarded restoration on the pages with the highest, closest-to-mean and lowest F-measure for that method. Each image shows the original, the ground truth, the mask and an error map side by side, with the page's scores below. The error map draws correct ink black, extra ink red and missed ink blue. A run with fewer than three pages saves only the distinct pages, so one page gives only `best.png`. `run.json` records the chosen page IDs.
 
 ### DIBCO 2009 development run
 
@@ -100,8 +100,8 @@ For an independent check with the organizers' Windows executable, extract `DIBCO
 
    For your own local data, use a UTF-8 CSV with `id,image,transcript` and plain-text reference files.
 
-2. **Run the same recognizer for every input.** In [`recognition.py`](recognition.py), `recognize()` calls Tesseract with English, automatic page layout (`--psm 3`), the LSTM engine, and a fixed 300 DPI setting with no resampling. The original decoded scan goes to Tesseract too. Tesseract performs its own preprocessing, which makes this a practical baseline. [Tesseract quality and page segmentation guide](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html)
-3. **Score consistently.** `normalize()` expands presentation ligatures such as ﬁ and maps historical long s (ſ) to s through NFKC. It collapses whitespace and keeps case, punctuation and printed hyphens. `score_text()` counts substitutions, deletions and insertions and divides by reference characters for CER and words for WER. `summary.csv` divides summed edit counts by summed reference lengths. Deltas are in percentage points from the original-scan baseline, where a negative delta means improvement. [JiWER reference](https://jitsi.github.io/jiwer/reference/process/) · [OCR-D evaluation guide](https://ocr-d.de/en/spec/ocrd_eval)
+2. **Read the original scan.** In [`recognition.py`](recognition.py), `recognize()` sends the decoded original scan to Tesseract. The defaults use English, automatic page layout (`--psm 3`), the LSTM engine, and a 300 DPI setting with no resampling. Tesseract performs its own preprocessing. The original scan produced the lowest word error rate on both FineBooks samples. The recognized text is saved under `predictions/original/`. [Tesseract quality and page segmentation guide](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html)
+3. **Score consistently.** `normalize()` expands presentation ligatures such as ﬁ and maps historical long s (ſ) to s through NFKC. It collapses whitespace and keeps case, punctuation and printed hyphens. `score_text()` counts substitutions, deletions and insertions and divides by reference characters for CER and words for WER. `summary.csv` divides summed edit counts by summed reference lengths. [JiWER reference](https://jitsi.github.io/jiwer/reference/process/) · [OCR-D evaluation guide](https://ocr-d.de/en/spec/ocrd_eval)
 
 When settings are frozen, run the experiment with `data/finebooks-test/manifest.csv`. On a fresh checkout, prepare those 40 pages first.
 

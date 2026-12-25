@@ -2,13 +2,13 @@
 
 ## Project overview
 
-This Python command-line project cleans degraded scans of printed and handwritten documents. It tests which preprocessing steps produce cleaner text masks and whether those steps help optical character recognition (OCR) read historical print.
+This Python command-line project restores degraded scans of printed and handwritten documents and evaluates optical character recognition (OCR) on historical print.
 
-- **Image processing** produces four black-and-white masks from each scan. The variants use Otsu thresholding, Sauvola thresholding, stroke-scaled background correction, and speck removal.
-- **Mask evaluation** compares predicted pixels with DIBCO reference masks and reports F-measure, PSNR, pseudo-F-measure, and DRD. The last two are available in weighted scoring mode.
-- **OCR evaluation** compares Tesseract's output from the original scan and each processed mask against FineBooks reference transcriptions. It reports character error rate (CER) and word error rate (WER).
+- **Image restoration** produces a black-and-white mask using stroke-scaled background correction, Sauvola thresholding, speck removal, and guarded Otsu recovery for faint ink.
+- **Mask evaluation** scores the final restoration and baseline masks against DIBCO references. It reports F-measure, PSNR, and, in weighted scoring mode, pseudo-F-measure and DRD.
+- **OCR evaluation** sends original scans to Tesseract and scores the text against FineBooks reference transcriptions. It reports character error rate (CER) and word error rate (WER).
 
-The single-page command saves intermediate images and masks. Benchmark runs save masks, scores, and settings. OCR runs also save the raw recognized text. Input datasets and run outputs are stored locally.
+The single-page command saves the restored mask, the original scan, and intermediate grayscale images. Benchmark runs save masks, scores, and settings. OCR runs save scores and the recognized text. Input datasets and run outputs are stored locally.
 
 ### Tools and libraries
 

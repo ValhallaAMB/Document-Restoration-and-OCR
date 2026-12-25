@@ -19,6 +19,11 @@ BACKGROUND_STROKE_SCALE = 5
 MIN_BACKGROUND_WINDOW = 17
 MAX_BACKGROUND_WINDOW = 121
 FALLBACK_BACKGROUND_WINDOW = 51
+FINAL_MASK = "faint_ink_recovery"
+MIN_FAINT_OTSU_CUTOFF = 230
+MAX_FAINT_SAUVOLA_COVERAGE = 0.30
+MIN_RECOVERED_COMPONENT_AREA = 16
+RECOVERY_CORE_MARGIN = 6
 
 
 @dataclass(frozen=True)
@@ -156,23 +161,67 @@ def select_background_window(provisional_ink: InkMask, settings: Settings) -> in
     return min(MAX_BACKGROUND_WINDOW, max(MIN_BACKGROUND_WINDOW, window))
 
 
+def recover_faint_ink(
+    gray: GrayImage, window: int, sauvola_ink: InkMask, min_area: int
+) -> InkMask:
+    """Add background-corrected Otsu strokes when Sauvola misses most candidate ink."""
+    smoothed = cv2.GaussianBlur(gray, (0, 0), 0.8)
+    corrected = correct_background(smoothed, window)
+
+    # The dark scan frame can skew the threshold and coverage estimate.
+    height, width = corrected.shape
+    dy, dx = (length // 20 for length in corrected.shape)
+    interior = np.s_[dy:height - dy, dx:width - dx]
+    cutoff, _ = cv2.threshold(
+        corrected[interior], 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU
+    )
+    if cutoff < MIN_FAINT_OTSU_CUTOFF:
+        return sauvola_ink
+
+    candidates = corrected <= cutoff
+    candidate_area = np.count_nonzero(candidates[interior])
+    overlap = np.count_nonzero(candidates[interior] & sauvola_ink[interior])
+    if overlap >= MAX_FAINT_SAUVOLA_COVERAGE * candidate_area:
+        return sauvola_ink
+
+    # Add only components with a darker core and enough area to be plausible ink.
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        candidates.astype(np.uint8), connectivity=8
+    )
+    has_core = np.zeros(count, dtype=bool)
+    has_core[labels[corrected <= cutoff - RECOVERY_CORE_MARGIN]] = True
+    left, top, component_width, component_height, area = stats.T
+    clear_of_border = (
+        (left > 0) & (top > 0)
+        & (left + component_width < width) & (top + component_height < height)
+    )
+    keep = has_core & clear_of_border & (area >= max(min_area, MIN_RECOVERED_COMPONENT_AREA))
+    keep[0] = False  # OpenCV uses label zero for the background.
+    return sauvola_ink | keep[labels]
+
+
 def mask_variants(
     gray: GrayImage,
     settings: Settings,
     *,
+    include_baselines: bool = True,
     on_corrected: Callable[[GrayImage], None] | None = None,
 ) -> Iterator[tuple[str, InkMask]]:
-    """Yield the two independent baselines followed by background-corrected masks."""
-    yield "otsu", otsu(gray)
+    """Yield the guarded restoration mask and optional benchmark baselines."""
+    if include_baselines:
+        yield "otsu", otsu(gray)
     provisional_ink = sauvola(gray, settings)
-    yield "sauvola", provisional_ink
     window = select_background_window(provisional_ink, settings)
     corrected = correct_background(gray, window)
     if on_corrected is not None:
         on_corrected(corrected)
     corrected_mask = sauvola(corrected, settings)
-    yield "background_sauvola", corrected_mask
-    yield "background_sauvola_specks", remove_specks(corrected_mask, settings.min_component_area)
+    clean_mask = remove_specks(corrected_mask, settings.min_component_area)
+    if include_baselines:
+        yield "sauvola", provisional_ink
+        yield "background_sauvola", corrected_mask
+        yield "background_sauvola_specks", clean_mask
+    yield FINAL_MASK, recover_faint_ink(gray, window, clean_mask, settings.min_component_area)
 
 
 def mask_image(ink: InkMask) -> Image.Image:

@@ -24,6 +24,7 @@ from benchmark import (
     score_spatial,
 )
 from imaging import (
+    FINAL_MASK,
     Settings,
     grayscale,
     load_page,
@@ -102,7 +103,8 @@ def quick_page(args, settings: Settings) -> None:
     def save_corrected(corrected: np.ndarray) -> None:
         Image.fromarray(corrected).save(args.out / "background_corrected.png")
 
-    for name, ink in mask_variants(gray, settings, on_corrected=save_corrected):
+    for name, ink in mask_variants(gray, settings, include_baselines=False,
+                                   on_corrected=save_corrected):
         save_mask(args.out, "page", name, mask_image(ink))
 
 
@@ -169,15 +171,12 @@ def binarization_run(args, settings: Settings) -> None:
                      "sha256": sha256(args.dibco_metrics)}
     if args.dibco_weights:
         evaluator = {"name": "Python DIBCO scoring with benchmark weights"}
-    write_run_info(args, settings, evaluator=evaluator, examples=examples)
+    write_run_info(args, image_settings=asdict(settings), evaluator=evaluator, examples=examples)
 
 
 def write_examples(out: Path, pages: list[dict], rows: list[dict], metrics: tuple[str, ...]) -> dict:
-    """Save the best, average and worst page of the best variant, ranked by F-measure, without repeating a page."""
-    groups = group_variants(rows)
-    variant = max(groups, key=lambda name: mean(
-        row["f_measure_pct"] for row in groups[name]))
-    ranked = sorted(groups[variant], key=lambda row: -row["f_measure_pct"])
+    """Save distinct examples of the guarded restoration mask, ranked by F-measure."""
+    ranked = sorted(group_variants(rows)[FINAL_MASK], key=lambda row: -row["f_measure_pct"])
     average = mean(row["f_measure_pct"] for row in ranked)
     # Skip a pick that repeats a page, which happens in runs with fewer than three pages.
     picks = {}
@@ -191,7 +190,7 @@ def write_examples(out: Path, pages: list[dict], rows: list[dict], metrics: tupl
     for label, row in picks.items():
         page = by_id[row["id"]]
         reference = read_ground_truth(page["mask"])
-        result = load_page(out / "masks" / variant / f"{row['id']}.png")
+        result = load_page(out / "masks" / FINAL_MASK / f"{row['id']}.png")
         panels = [load_page(page["image"]).convert("RGB"), mask_image(reference).convert("RGB"),
                   result.convert("RGB"), error_map(reference, np.asarray(result.convert("L")) == 0)]
         source = ", ".join(page[field] for field in (
@@ -202,10 +201,10 @@ def write_examples(out: Path, pages: list[dict], rows: list[dict], metrics: tupl
             title += f", closest to the mean FM {average:.2f}"
         scores = "   ".join(
             f"{METRIC_LABELS[metric]} {row[metric]:.2f}" for metric in metrics)
-        compose_example(panels, ["Original", "Ground truth", f"Result: {variant}",
+        compose_example(panels, ["Original", "Ground truth", f"Result: {FINAL_MASK}",
                                  "Errors: red extra ink, blue missed ink"],
                         [title, scores]).save(folder / f"{label}.png")
-    return {"variant": variant, "ranked_by": "f_measure_pct",
+    return {"variant": FINAL_MASK, "ranked_by": "f_measure_pct",
             **{label: row["id"] for label, row in picks.items()}}
 
 
@@ -254,7 +253,7 @@ def group_variants(rows: list[dict]) -> dict:
     return groups
 
 
-def ocr_run(args, settings: Settings) -> None:
+def ocr_run(args) -> None:
     from recognition import (
         NORMALIZATION,
         configure_tesseract,
@@ -276,49 +275,24 @@ def ocr_run(args, settings: Settings) -> None:
     # Configure Tesseract and record the exact installed language model.
     engine = configure_tesseract(args.tesseract, args.lang)
     create_run(args.out)
+    folder = args.out / "predictions" / "original"
+    folder.mkdir(parents=True)
     rows = []
     for item in pages:
         page_id = item["id"]
         original = load_page(item["image"])
-        images = {"original": original}
+        text = recognize(original, args.lang, args.psm, args.dpi)
+        (folder / f"{page_id}.txt").write_text(text, encoding="utf-8")
+        rows.append({"id": page_id, "variant": "original",
+                     **score_text(references[page_id], text)})
 
-        # Generate the ink masks for each variant and save them to disk.
-        for name, ink in mask_variants(grayscale(original), settings):
-            images[name] = mask_image(ink)
-
-        # Recognize text from each variant and score it against the reference transcript.
-        baseline = {}
-        for name, image in images.items():
-            if name != "original":
-                save_mask(args.out, page_id, name, image)
-            text = recognize(image, args.lang, args.psm, args.dpi)
-            folder = args.out / "predictions" / name
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / f"{page_id}.txt").write_text(text, encoding="utf-8")
-            score = score_text(references[page_id], text)
-
-            if name == "original":
-                baseline = score
-            rows.append({"id": page_id, "variant": name, **score,
-                         "cer_delta_pp": 100 * (score["cer"] - baseline["cer"]),
-                         "wer_delta_pp": 100 * (score["wer"] - baseline["wer"])})
-
-    # Compute summary statistics for each variant and save them to disk.
-    summary = []
-    original_cer, original_wer = 0.0, 0.0
-    for name, group in group_variants(rows).items():
-        # Sum edit counts before dividing to compute corpus-level CER and WER.
-        cer = sum(row["character_errors"] for row in group) / \
-            sum(row["reference_characters"] for row in group)
-        wer = sum(row["word_errors"] for row in group) / \
-            sum(row["reference_words"] for row in group)
-        if name == "original":
-            original_cer, original_wer = cer, wer
-        summary.append({"variant": name, "pages": len(group), "cer": cer, "wer": wer,
-                        "cer_delta_pp": 100 * (cer - original_cer), "wer_delta_pp": 100 * (wer - original_wer)})
+    # Sum edit counts before dividing to compute corpus-level CER and WER.
+    cer = sum(row["character_errors"] for row in rows) / sum(row["reference_characters"] for row in rows)
+    wer = sum(row["word_errors"] for row in rows) / sum(row["reference_words"] for row in rows)
     write_csv(args.out / "per_page.csv", rows)
-    write_csv(args.out / "summary.csv", summary)
-    write_run_info(args, settings, tesseract=engine, language=args.lang, psm=args.psm,
+    write_csv(args.out / "summary.csv", [{"variant": "original", "pages": len(rows),
+                                         "cer": cer, "wer": wer}])
+    write_run_info(args, tesseract=engine, language=args.lang, psm=args.psm,
                    dpi=args.dpi, oem=1, normalization=NORMALIZATION)
 
 
@@ -327,7 +301,7 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def write_run_info(args, settings: Settings, **details) -> None:
+def write_run_info(args, **details) -> None:
     packages = ["numpy", "Pillow", "opencv-python-headless", "scikit-image"]
     if args.command == "ocr":
         packages += ["pytesseract", "jiwer"]
@@ -335,7 +309,7 @@ def write_run_info(args, settings: Settings, **details) -> None:
         "mode": args.command, "manifest": args.manifest.name, "manifest_sha256": sha256(args.manifest),
         "python": platform.python_version(), "platform": platform.platform(),
         "packages": {package: version(package) for package in packages},
-        "image_settings": asdict(settings), **details,
+        **details,
     }
     (args.out / "run.json").write_text(json.dumps(metadata,
                                                   indent=2) + "\n", encoding="utf-8")
@@ -347,7 +321,7 @@ def main() -> None:
     # Require a subcommand.
     commands = parser.add_subparsers(dest="command", required=True)
     # Set up the single-page command.
-    single = commands.add_parser("page", help="Save four masks for one scan.")
+    single = commands.add_parser("page", help="Restore one scan with guarded faint-ink recovery.")
     single.add_argument("image", type=Path)
     single.set_defaults(run=quick_page)
 
@@ -365,18 +339,18 @@ def main() -> None:
 
     # Set up the OCR command and its Tesseract options.
     ocr = commands.add_parser(
-        "ocr", help="Score Tesseract text against transcriptions.")
+        "ocr", help="Read original scans with Tesseract and score the transcriptions.")
     ocr.add_argument("manifest", type=Path)
     ocr.add_argument("--tesseract", default="tesseract",
                      help="Tesseract executable or full path.")
     ocr.add_argument("--lang", default="eng")
     ocr.add_argument("--psm", type=int, default=3, choices=(3, 4, 6, 11))
     ocr.add_argument("--dpi", type=int, default=300)
-    ocr.set_defaults(run=ocr_run)
 
     for command in (single, pixels, ocr):
         command.add_argument("--out", type=Path, required=True,
                              help="New folder for output.")
+    for command in (single, pixels):
         command.add_argument("--sauvola-window", type=int, default=31)
         command.add_argument("--sauvola-k", type=float, default=0.2)
         command.add_argument("--background-window", type=int, metavar="PIXELS",
@@ -384,13 +358,16 @@ def main() -> None:
         command.add_argument("--min-component-area", type=int, default=4)
     args = parser.parse_args()
     try:
-        if args.command == "ocr" and args.dpi < 1:
-            raise ValueError("DPI must be positive.")
-        settings = Settings(
-            sauvola_window=args.sauvola_window, sauvola_k=args.sauvola_k,
-            background_window=args.background_window, min_component_area=args.min_component_area,
-        )
-        args.run(args, settings)
+        if args.command == "ocr":
+            if args.dpi < 1:
+                raise ValueError("DPI must be positive.")
+            ocr_run(args)
+        else:
+            settings = Settings(
+                sauvola_window=args.sauvola_window, sauvola_k=args.sauvola_k,
+                background_window=args.background_window, min_component_area=args.min_component_area,
+            )
+            args.run(args, settings)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Error: {error}\n")
     print(f"Saved results in {args.out}")
