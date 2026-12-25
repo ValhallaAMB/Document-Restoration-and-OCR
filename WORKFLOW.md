@@ -125,6 +125,4 @@ python study.py ocr data/finebooks-test/manifest.csv --tesseract $tess --out run
 2. **Ntirogiannis et al. and Pratikakis et al.** for how pixel mistakes are weighted and what a comparable DIBCO table looks like. [Evaluation methodology](https://users.iit.demokritos.gr/~bgat/IEEETrImProc_2013_BinEval.pdf) · [Competition paper](https://users.iit.demokritos.gr/~bgat/08270159.pdf)
 3. **Xiong et al. and Gatos et al.** for background estimation and historical image cleanup. Their papers give examples to discuss in the report. [Enhanced binarization framework](https://link.springer.com/article/10.1186/s13640-021-00556-4) · [Adaptive binarization with OCR evaluation](https://users.iit.demokritos.gr/~bgat/DAS2004_BIN.pdf)
 4. **Gupta, Jacobson and Garcia, and OCR-D** for controlled OCR comparisons and a larger open-source example of how preprocessing, layout and recognition fit together. [Historical OCR paper](https://www.mayagupta.org/publications/OCRbinarisationJacobsonGuptaGarcia.pdf) · [OCR-D workflow code](https://github.com/OCR-D/ocrd_tesserocr)
-5. https://ieeexplore.ieee.org/document/7333861/ for estimate_stroke_width()
-6. https://doi.org/10.1186/s13640-021-00556-4 for correct_background()
-7. https://doi.org/10.1016/j.patcog.2006.04.043 for remove_specks()
+5. **Neumann and Matas** for estimate_stroke_width()'s algorithm. https://ieeexplore.ieee.org/document/7333861/
