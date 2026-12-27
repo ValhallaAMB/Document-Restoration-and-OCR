@@ -73,7 +73,7 @@ Import-Csv runs/pixel-dev/summary.csv | Format-Table
 
 ### DIBCO 2017 test run
 
-Save the following three archives in `data/downloads/`. DIBCO 2017 has 10 handwritten and 10 printed test pages. **Run the test command after freezing your settings with your teammate.** H-DIBCO 2018 is available as an optional handwriting test. [DIBCO 2017 archives](https://vc.ee.duth.gr/dibco2017/benchmark/) · [H-DIBCO 2018 archives](https://vc.ee.duth.gr/h-dibco2018/benchmark/)
+Save the following three archives in `data/downloads/`. DIBCO 2017 has 10 handwritten and 10 printed test pages. **Run the test command after freezing your settings with your teammate.** H-DIBCO 2018 is available as an optional handwriting test. [DIBCO 2017 archives](https://vc.ee.duth.gr/dibco2017/benchmark/) · [H-DIBCO 2018 archives](https://vc.ee.duth.gr/h-dibco2018/benchmark/) · [DIBCO 2019 evaluator](https://github.com/kzagoris/DibcoEvaluation)
 
 ```powershell
 $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
